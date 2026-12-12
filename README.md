@@ -1,106 +1,96 @@
 # CryptoPredict AI
 
-A local-first research platform for collecting Binance USDⓈ-M Futures market data and building, evaluating, and improving short-horizon market predictions.
+A local-first research platform for Binance USDⓈ-M Futures market data and short-horizon prediction research.
 
-> **Status: Phase 1 starter.** This repository is an early data-collection and dashboard foundation. It is not a production prediction engine and does not place trades. No prediction accuracy or profitability is claimed.
+> **Current status: Phase 2 market explorer.** Live tickers, opt-in historical candle backfills, searchable market explorer, individual contract pages, OHLC candlestick visualisation, and technical indicator calculations are included. The ML prediction engine and automated all-symbol candle collector are not yet implemented. No profitability or accuracy claims are made.
 
-## Product direction
+## Current features
 
-The intended platform will support:
-- Binance USDⓈ-M USDT perpetual markets.
-- 5-minute and 15-minute market analysis.
-- Broad market coverage with per-symbol analytics.
-- Historical candles, live market snapshots, and market context such as funding and open interest as those collectors are added.
-- Versioned prediction records, outcome evaluation, error analysis, and model experiments.
-- A dashboard and per-coin views for monitoring data quality and prediction performance.
+- Active USDT perpetual contract discovery and 24-hour market snapshots.
+- Live all-market mini-ticker WebSocket collector.
+- SQLite persistence for exchange symbols, tickers, and 5m/15m OHLCV candles.
+- Opt-in historical backfill for an explicitly selected contract and interval.
+- Market explorer with full-list search and sorting by volume, price, and 24-hour change.
+- Individual market detail pages with 5m/15m candlestick charts.
+- EMA 20/50/200, RSI 14, MACD, Bollinger Bands, and ATR 14 calculated from locally stored candles.
+- FastAPI docs at `http://localhost:8000/docs`.
 
-## What is in this Phase 1 starter
+## Not implemented yet
 
-- FastAPI backend foundation.
-- Binance USDⓈ-M Futures REST integration for exchange information, 24-hour ticker data, and klines.
-- Market ticker collection and persistence in SQLite.
-- Binance all-market mini-ticker WebSocket collection.
-- Historical candle backfill script for an explicitly selected symbol and interval.
-- React + Vite frontend starter dashboard.
-- Docker Compose setup for local development.
+- Managed/resumable backfill across all active symbols.
+- Live kline WebSocket ingestion and candle finalisation.
+- Funding-rate, open-interest, and long/short-ratio collectors.
+- Feature store, model training/inference, prediction archive, and outcome evaluation.
+- Cloud deployment or live order execution.
 
-Not yet implemented: robust multi-market kline WebSocket ingestion, a resumable all-symbol historical backfill manager, full coin-detail analytics, feature engineering, ML training/inference, prediction archive, and automated outcome/learning loop.
-
-## Architecture (current foundation)
+## Architecture
 
 ```text
-Binance USDⓈ-M Futures REST ─┐
-                             ├── FastAPI collector ── SQLite
-Binance market WebSocket ────┘                         │
-                                                      └── React dashboard
+Binance USD-M Futures REST + market WebSocket
+                    |
+                 FastAPI
+                    |
+             SQLite raw tables
+                    |
+       React market explorer and coin pages
+                    |
+        Indicator calculations (on request)
 ```
 
-## Requirements
+## Run locally
 
-- Docker Desktop with Docker Compose (recommended), or
-- Python 3.11+ and Node.js 20+ for running services separately.
+Requirements: Python 3.11+, Node.js 20+. Docker is optional.
 
-## Run locally with Docker
+### Backend (Windows PowerShell)
 
-```bash
-cp backend/.env.example backend/.env
-docker compose up --build
-```
-
-Open the frontend at the URL printed by the Vite service (normally `http://localhost:5173`) and API docs at `http://localhost:8000/docs`.
-
-## Run services separately
-
-### Backend
-
-```bash
+```powershell
 cd backend
-python -m venv .venv
-# Windows PowerShell:
-.venv\\Scripts\\Activate.ps1
-# macOS/Linux:
-# source .venv/bin/activate
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### Frontend
+### Frontend (second terminal)
 
-```bash
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
+Open `http://localhost:5173` and `http://localhost:8000/docs`.
+
 ## Historical backfill
 
-Backfill is opt-in and limited to a symbol you specify. Example:
+Backfill is opt-in and limited to a symbol you specify:
 
-```bash
+```powershell
 cd backend
 python scripts_backfill.py BTCUSDT --interval 5m --days 30
+python scripts_backfill.py BTCUSDT --interval 15m --days 30
 ```
 
-Start with a small date range and monitor API usage and local disk space before expanding collection.
+Start with a small number of symbols and short date ranges. The script paginates Binance REST requests and uses a unique (symbol, interval, open_time) key to avoid duplicate candles.
 
-## Configuration and data
+## API examples
 
-Review `backend/.env.example` before running. Do not commit `.env` files, API keys, account credentials, or local database files. The intended initial integration uses public market data and should not require trading permissions or exchange API secrets.
+- `GET /api/health`
+- `GET /api/markets?limit=500&sort=quote_volume`
+- `GET /api/markets?q=WIFUSDT`
+- `GET /api/markets/BTCUSDT`
+- `GET /api/markets/BTCUSDT/candles?interval=5m&limit=500`
+- `GET /api/markets/BTCUSDT/indicators?interval=5m&limit=500`
 
-## Development principles
+## Data and research principles
 
-1. Preserve raw market observations and their exchange timestamps.
-2. Treat candle close as final only after the exchange confirms the candle is closed.
-3. Keep prediction generation separate from evaluation to avoid look-ahead leakage.
-4. Store each prediction with creation time, target interval, model/version, inputs, and forecast OHLC/range.
-5. Evaluate forecasts using multiple metrics (direction, absolute/percentage error, OHLC error, and range coverage).
-6. Backtest with fees, slippage, and funding assumptions before interpreting simulated returns.
-7. Never represent a forecast as certainty or a guarantee of profit.
+1. Preserve raw exchange observations and timestamps.
+2. Only treat a candle as final after its close is confirmed.
+3. Keep features and predictions separate from raw market data.
+4. Store every forecast with creation time, target horizon, model version, inputs, and forecast OHLC/range.
+5. Evaluate using direction accuracy, price error, OHLC error, and range coverage.
+6. Avoid look-ahead leakage; use chronological train/validation/test splits.
+7. Include fees, slippage, and funding assumptions in any strategy backtest.
+8. Never represent a forecast as certainty or a guarantee of profit.
 
-## Safety and scope
-
-This project is for software development, market-data research, and paper evaluation. It does not contain live order execution. Do not add exchange credentials with withdrawal or trading permissions. Short-horizon forecasts are highly uncertain; this software is not financial advice.
-
-## License
-
-No license has been selected yet. Until one is added, all rights are reserved by the repository owner.
+This is a software research prototype, not financial advice. It does not place trades and should not be connected to exchange trading credentials.

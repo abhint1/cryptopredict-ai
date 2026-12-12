@@ -6,6 +6,7 @@ from .config import settings
 from .db import connect, init_db
 from .binance import BinanceClient, sync_symbols, sync_tickers
 from .collector import ticker_stream
+from .indicators import calculate_indicators
 
 logging.basicConfig(level=logging.INFO)
 
@@ -26,7 +27,7 @@ async def lifespan(app: FastAPI):
     await asyncio.gather(task, return_exceptions=True)
     await client.close()
 
-app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
@@ -40,21 +41,23 @@ def health():
             "tickers":tickers, "candles":candles, "prediction_engine":"not_started"}
 
 @app.get("/api/markets")
-def markets(q: str | None = None, sort: str = Query("quote_volume", pattern="^(quote_volume|price_change_percent|symbol)$"),
-            limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
+def markets(q: str | None = None,
+            sort: str = Query("quote_volume", pattern="^(quote_volume|price_change_percent|symbol|last_price)$"),
+            order: str = Query("desc", pattern="^(asc|desc)$"),
+            limit: int = Query(500, ge=1, le=500), offset: int = Query(0, ge=0)):
+    where = ""
+    params = []
+    if q:
+        where = " WHERE s.symbol LIKE ? OR s.base_asset LIKE ?"
+        params = [f"%{q.upper()}%", f"%{q.upper()}%"]
     with connect() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM exchange_symbols s" + where, params).fetchone()[0]
         sql = """SELECT s.symbol,s.base_asset,s.quote_asset,s.status,t.last_price,
                  t.price_change_percent,t.quote_volume,t.high_price,t.low_price,t.updated_at
-                 FROM exchange_symbols s LEFT JOIN tickers t ON s.symbol=t.symbol"""
-        params = []
-        if q:
-            sql += " WHERE s.symbol LIKE ? OR s.base_asset LIKE ?"
-            params += [f"%{q.upper()}%", f"%{q.upper()}%"]
-        sql += f" ORDER BY {sort} DESC LIMIT ? OFFSET ?"
-        params += [limit, offset]
-        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
-        total = conn.execute("SELECT COUNT(*) FROM exchange_symbols").fetchone()[0]
-    return {"total":total,"items":rows,"limit":limit,"offset":offset}
+                 FROM exchange_symbols s LEFT JOIN tickers t ON s.symbol=t.symbol""" + where
+        sql += f" ORDER BY {sort} {order.upper()} LIMIT ? OFFSET ?"
+        rows = [dict(r) for r in conn.execute(sql, params + [limit, offset]).fetchall()]
+    return {"total":total,"items":rows,"limit":limit,"offset":offset,"sort":sort,"order":order}
 
 @app.get("/api/markets/{symbol}")
 def market_detail(symbol: str):
@@ -74,6 +77,19 @@ def candles(symbol: str, interval: str = Query("5m", pattern="^(5m|15m)$"),
             quote_volume,trades,is_closed FROM candles WHERE symbol=? AND interval=?
             ORDER BY open_time DESC LIMIT ?""", (symbol.upper(),interval,limit)).fetchall()
     return {"symbol":symbol.upper(),"interval":interval,"items":[dict(r) for r in reversed(rows)]}
+
+@app.get("/api/markets/{symbol}/indicators")
+def market_indicators(symbol: str, interval: str = Query("5m", pattern="^(5m|15m)$"),
+                      limit: int = Query(500, ge=200, le=1500)):
+    with connect() as conn:
+        exists = conn.execute("SELECT 1 FROM exchange_symbols WHERE symbol=?", (symbol.upper(),)).fetchone()
+        rows = conn.execute("""SELECT open_time,open,high,low,close,volume FROM candles
+            WHERE symbol=? AND interval=? ORDER BY open_time DESC LIMIT ?""",
+            (symbol.upper(),interval,limit)).fetchall()
+    if not exists:
+        raise HTTPException(404, "Unknown active USDT perpetual symbol")
+    data = [dict(r) for r in reversed(rows)]
+    return {"symbol":symbol.upper(),"interval":interval,**calculate_indicators(data)}
 
 @app.post("/api/admin/sync")
 async def admin_sync():
