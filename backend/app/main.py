@@ -2,11 +2,13 @@ import asyncio, logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from .config import settings
 from .db import connect, init_db
 from .binance import BinanceClient, sync_symbols, sync_tickers
-from .collector import ticker_stream
+from .collector import ticker_stream, kline_stream
 from .indicators import calculate_indicators
+from .backfill_manager import enqueue_backfill, backfill_summary, run_backfill_queue
 
 logging.basicConfig(level=logging.INFO)
 
@@ -20,16 +22,30 @@ async def lifespan(app: FastAPI):
         logging.info("Loaded %s active USDT perpetual contracts", count)
     except Exception:
         logging.exception("Initial Binance sync failed; API will still start")
-    task = asyncio.create_task(ticker_stream())
+    tasks = [
+        asyncio.create_task(ticker_stream()),
+        asyncio.create_task(kline_stream("5m")),
+        asyncio.create_task(kline_stream("15m")),
+    ]
     app.state.binance = client
+    app.state.backfill_task = None
     yield
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
+    for task in tasks:
+        task.cancel()
+    if app.state.backfill_task and not app.state.backfill_task.done():
+        app.state.backfill_task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    if app.state.backfill_task:
+        await asyncio.gather(app.state.backfill_task, return_exceptions=True)
     await client.close()
 
-app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.3.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+
+class BackfillRequest(BaseModel):
+    days: int = Field(default=7, ge=1, le=365)
+    intervals: list[str] = Field(default_factory=lambda: ["5m", "15m"])
 
 @app.get("/api/health")
 def health():
@@ -37,8 +53,10 @@ def health():
         symbols = conn.execute("SELECT COUNT(*) FROM exchange_symbols").fetchone()[0]
         tickers = conn.execute("SELECT COUNT(*) FROM tickers").fetchone()[0]
         candles = conn.execute("SELECT COUNT(*) FROM candles").fetchone()[0]
+        closed = conn.execute("SELECT COUNT(*) FROM candles WHERE is_closed=1").fetchone()[0]
     return {"status":"ok", "exchange":"Binance USD-M Futures", "symbols":symbols,
-            "tickers":tickers, "candles":candles, "prediction_engine":"not_started"}
+            "tickers":tickers, "candles":candles, "closed_candles":closed,
+            "prediction_engine":"not_started"}
 
 @app.get("/api/markets")
 def markets(q: str | None = None,
@@ -90,6 +108,44 @@ def market_indicators(symbol: str, interval: str = Query("5m", pattern="^(5m|15m
         raise HTTPException(404, "Unknown active USDT perpetual symbol")
     data = [dict(r) for r in reversed(rows)]
     return {"symbol":symbol.upper(),"interval":interval,**calculate_indicators(data)}
+
+@app.get("/api/admin/backfill/status")
+def admin_backfill_status():
+    return backfill_summary()
+
+@app.post("/api/admin/backfill/start")
+async def admin_backfill_start(request: BackfillRequest):
+    intervals = sorted(set(request.intervals))
+    if not intervals or any(x not in ("5m", "15m") for x in intervals):
+        raise HTTPException(400, "intervals must contain 5m and/or 15m")
+    queued = enqueue_backfill(request.days, intervals)
+    task = app.state.backfill_task
+    if task is None or task.done():
+        app.state.backfill_task = asyncio.create_task(run_backfill_queue(app.state.binance, concurrency=3))
+    return {"queued_jobs":queued,"days":request.days,"intervals":intervals,
+            "message":"Backfill queued. Existing jobs are preserved and completed jobs are not downloaded again."}
+
+@app.post("/api/admin/backfill/retry-failed")
+async def admin_backfill_retry_failed():
+    with connect() as conn:
+        result = conn.execute("UPDATE backfill_jobs SET status='queued',last_error=NULL,updated_at=strftime('%s','now')*1000 WHERE status='failed'")
+        count = result.rowcount
+    task = app.state.backfill_task
+    if count and (task is None or task.done()):
+        app.state.backfill_task = asyncio.create_task(run_backfill_queue(app.state.binance, concurrency=3))
+    return {"retried_jobs":count}
+
+@app.get("/api/admin/coverage")
+def admin_coverage():
+    with connect() as conn:
+        rows = conn.execute("""
+            SELECT s.symbol, c.interval, COUNT(c.open_time) AS candles,
+                   MIN(c.open_time) AS oldest_open_time, MAX(c.open_time) AS newest_open_time,
+                   SUM(CASE WHEN c.is_closed=1 THEN 1 ELSE 0 END) AS closed_candles
+            FROM exchange_symbols s LEFT JOIN candles c ON c.symbol=s.symbol
+            GROUP BY s.symbol,c.interval ORDER BY s.symbol,c.interval
+        """).fetchall()
+    return {"items":[dict(r) for r in rows]}
 
 @app.post("/api/admin/sync")
 async def admin_sync():

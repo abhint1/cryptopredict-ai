@@ -2,39 +2,43 @@
 
 A local-first research platform for Binance USDⓈ-M Futures market data and short-horizon prediction research.
 
-> **Current status: Phase 2 market explorer.** Live tickers, opt-in historical candle backfills, searchable market explorer, individual contract pages, OHLC candlestick visualisation, and technical indicator calculations are included. The ML prediction engine and automated all-symbol candle collector are not yet implemented. No profitability or accuracy claims are made.
+> **Current status: Phase 3 — historical data manager and live candle ingestion.** The app includes active contract discovery, live tickers, resumable all-symbol historical candle backfills, 5m/15m live kline streams, a market explorer, coin detail charts, and technical indicators. The prediction/model engine is not implemented yet. No profitability or accuracy claims are made.
 
 ## Current features
 
 - Active USDT perpetual contract discovery and 24-hour market snapshots.
 - Live all-market mini-ticker WebSocket collector.
-- SQLite persistence for exchange symbols, tickers, and 5m/15m OHLCV candles.
-- Opt-in historical backfill for an explicitly selected contract and interval.
-- Market explorer with full-list search and sorting by volume, price, and 24-hour change.
-- Individual market detail pages with 5m/15m candlestick charts.
-- EMA 20/50/200, RSI 14, MACD, Bollinger Bands, and ATR 14 calculated from locally stored candles.
+- Live 5m and 15m kline WebSocket ingestion for active symbols. Updates are batched to SQLite once per second; candles remain marked open until Binance confirms close.
+- SQLite persistence for symbols, tickers, and 5m/15m OHLCV candles.
+- Resumable historical backfill queue across all active USDT perpetual contracts.
+- Per-symbol/per-interval job state with cursor, progress, failure message, retry, and restart recovery.
+- Three concurrent historical download workers with a small request pacing delay.
+- Dashboard to start downloads, inspect queue status, retry failures, and view stored candle coverage.
+- Searchable market explorer and individual contract detail pages.
+- Candlestick chart plus EMA 20/50/200, RSI 14, MACD, Bollinger Bands, and ATR 14.
 - FastAPI docs at `http://localhost:8000/docs`.
 
 ## Not implemented yet
 
-- Managed/resumable backfill across all active symbols.
-- Live kline WebSocket ingestion and candle finalisation.
 - Funding-rate, open-interest, and long/short-ratio collectors.
-- Feature store, model training/inference, prediction archive, and outcome evaluation.
+- Historical downloader optimisation for multi-year/all-contract bulk ingestion.
+- Feature store, model training/inference, prediction archive, and forecast outcome evaluation.
 - Cloud deployment or live order execution.
 
 ## Architecture
 
 ```text
-Binance USD-M Futures REST + market WebSocket
-                    |
-                 FastAPI
-                    |
-             SQLite raw tables
-                    |
-       React market explorer and coin pages
-                    |
-        Indicator calculations (on request)
+Binance USD-M Futures REST + WebSocket
+              |                 |
+        Historical REST     Live tickers + klines
+              |                 |
+         Backfill queue     Batched candle writer
+              |                 |
+              +------ SQLite ---+
+                        |
+              FastAPI + React UI
+                        |
+          Market explorer / coverage
 ```
 
 ## Run locally
@@ -61,19 +65,21 @@ npm run dev
 
 Open `http://localhost:5173` and `http://localhost:8000/docs`.
 
-## Historical backfill
+## Historical data manager
 
-Backfill is opt-in and limited to a symbol you specify:
+Open the dashboard's **Historical data manager** panel. Choose a date window and 5m/15m intervals, then click **Start / resume download**.
 
-```powershell
-cd backend
-python scripts_backfill.py BTCUSDT --interval 5m --days 30
-python scripts_backfill.py BTCUSDT --interval 15m --days 30
-```
+- Starts with a conservative 7-day window by default.
+- Jobs are created for every currently active USDT perpetual contract and selected interval.
+- Three workers fetch historical pages; the queue persists in SQLite.
+- A backend restart returns interrupted jobs to the queue and resumes from the stored cursor.
+- Failed jobs can be retried from the dashboard.
+- Requesting a larger history window expands existing jobs; already-covered completed jobs are left complete.
+- Live kline updates continue independently while backfill runs.
 
-Start with a small number of symbols and short date ranges. The script paginates Binance REST requests and uses a unique (symbol, interval, open_time) key to avoid duplicate candles.
+**Important:** downloading long histories for every contract can consume substantial time, bandwidth, API request capacity, and disk space. Begin with 1–7 days, verify the database and coverage, then expand gradually. Do not start a multi-year all-market download until storage capacity and rate limits have been measured.
 
-## API examples
+## API endpoints
 
 - `GET /api/health`
 - `GET /api/markets?limit=500&sort=quote_volume`
@@ -81,6 +87,13 @@ Start with a small number of symbols and short date ranges. The script paginates
 - `GET /api/markets/BTCUSDT`
 - `GET /api/markets/BTCUSDT/candles?interval=5m&limit=500`
 - `GET /api/markets/BTCUSDT/indicators?interval=5m&limit=500`
+- `GET /api/admin/backfill/status`
+- `POST /api/admin/backfill/start` with JSON such as `{"days":7,"intervals":["5m","15m"]}`
+- `POST /api/admin/backfill/retry-failed`
+- `GET /api/admin/coverage`
+- `POST /api/admin/sync`
+
+The admin endpoints have no authentication and are intended only for local development. Do not expose this API publicly as-is.
 
 ## Data and research principles
 
