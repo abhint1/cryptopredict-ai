@@ -80,7 +80,7 @@ def candles(symbol: str, interval: str = Query("5m", pattern="^(5m|15m)$"),
 
 @app.get("/api/markets/{symbol}/indicators")
 def market_indicators(symbol: str, interval: str = Query("5m", pattern="^(5m|15m)$"),
-                      limit: int = Query(500, ge=200, le=1500)):
+                      limit: int = Query(500, ge=1, le=1500)):
     with connect() as conn:
         exists = conn.execute("SELECT 1 FROM exchange_symbols WHERE symbol=?", (symbol.upper(),)).fetchone()
         rows = conn.execute("""SELECT open_time,open,high,low,close,volume FROM candles
