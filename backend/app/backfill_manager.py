@@ -112,6 +112,7 @@ async def run_backfill_queue(client, concurrency: int = 3):
     async def worker():
         while True:
             with connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
                 job = conn.execute("""
                     SELECT * FROM backfill_jobs WHERE status='queued'
                     ORDER BY updated_at ASC LIMIT 1
