@@ -67,6 +67,15 @@ npm run dev
 
 Open `http://localhost:5173` and `http://localhost:8000/docs`.
 
+### Run backend tests (from the repository root)
+
+```powershell
+cd backend
+python -m pytest -q
+```
+
+`backend/pytest.ini` sets the backend directory on pytest's import path, so `from app...` imports work consistently on Windows.
+
 ## Historical data manager
 
 Open the dashboard's **Historical data manager** panel. Choose a date window and 5m/15m intervals, then click **Start / resume download**.
