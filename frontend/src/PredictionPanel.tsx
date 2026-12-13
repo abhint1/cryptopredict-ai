@@ -9,6 +9,8 @@ export default function PredictionPanel(){
  const refresh=React.useCallback(()=>fetch(API+'/api/predictions/summary').then(r=>r.json()).then(setData).catch(()=>{}),[]);
  React.useEffect(()=>{refresh();const t=setInterval(refresh,10000);return()=>clearInterval(t)},[refresh]);
  const generate=async()=>{setBusy(true);setMessage('');try{const r=await fetch(API+'/api/predictions/generate',{method:'POST'});const d=await r.json();if(!r.ok)throw new Error(d.detail||'Generation failed');setMessage('Created '+d.created+' new forecasts; evaluated '+d.evaluated+' completed forecasts.');refresh()}catch(e:any){setMessage(e.message)}finally{setBusy(false)}};
+ const [researchSymbol,setResearchSymbol]=React.useState('BTCUSDT'),[researchInterval,setResearchInterval]=React.useState<'5m'|'15m'>('5m'),[research,setResearch]=React.useState<any>(null),[researchBusy,setResearchBusy]=React.useState(false),[researchMessage,setResearchMessage]=React.useState('');
+ const runResearch=async()=>{setResearchBusy(true);setResearchMessage('');try{const url=API+'/api/research/walk-forward?symbol='+encodeURIComponent(researchSymbol.trim().toUpperCase())+'&interval='+researchInterval+'&limit=1000&min_train=60';const r=await fetch(url);const d=await r.json();if(!r.ok)throw new Error(d.detail||'Research request failed');setResearch(d);if(!d.tested_forecasts)setResearchMessage(d.message||'Not enough history yet.')}catch(e:any){setResearchMessage(e.message);setResearch(null)}finally{setResearchBusy(false)}};
  const overall=data?.overall||{};
  return <section className="panel prediction-panel">
   <div className="panelhead"><div><h2>Prediction lab</h2><p>Next-candle forecasts for 5m and 15m markets · baseline model v1</p></div><button className="primary-action" disabled={busy} onClick={generate}>{busy?'Generating…':'Generate / evaluate now'}</button></div>
@@ -25,6 +27,19 @@ export default function PredictionPanel(){
   <div className="tablewrap"><table><thead><tr><th>SYMBOL</th><th>INTERVAL</th><th>FORECASTS</th><th>DIRECTION</th><th>CLOSE ERROR</th><th>OHLC ERROR</th><th>RANGE COVERAGE</th></tr></thead><tbody>{(data?.leaderboard||[]).map((r:Row)=><tr key={r.symbol+r.interval}><td>{r.symbol}</td><td>{r.interval}</td><td>{r.forecasts}</td><td>{n(r.direction_accuracy_pct,1)}%</td><td>{n(r.mean_close_error_pct,3)}%</td><td>{n(r.mean_ohlc_error_pct,3)}%</td><td>{n(r.range_coverage_pct,1)}%</td></tr>)}</tbody></table>{!data?.leaderboard?.length&&<p className="hint">Leaderboard appears after each symbol/timeframe has at least five evaluated forecasts.</p>}</div>
   <h3 className="subheading">Latest forecasts</h3>
   <div className="tablewrap"><table><thead><tr><th>SYMBOL</th><th>TIMEFRAME</th><th>STATUS</th><th>TARGET UTC</th><th>PREDICTED O/H/L/C</th><th>ACTUAL CLOSE</th><th>CLOSE ERROR</th></tr></thead><tbody>{(data?.recent||[]).map((p:Prediction)=><tr key={p.symbol+p.interval+p.target_open_time}><td>{p.symbol}</td><td>{p.interval}</td><td>{p.status}</td><td>{new Date(p.target_open_time).toLocaleString()}</td><td>{[p.predicted_open,p.predicted_high,p.predicted_low,p.predicted_close].map(x=>n(x,6)).join(' / ')}</td><td>{n(p.actual_close,6)}</td><td>{p.close_error_pct==null?'—':n(p.close_error_pct,3)+'%'}</td></tr>)}</tbody></table>{!data?.recent?.length&&<p className="hint">No forecasts yet. At least 25 closed candles are required per symbol and timeframe.</p>}</div>
+  <h3 className="subheading">Walk-forward model comparison · Phase 5</h3>
+  <p className="hint">Chronological rolling-origin evaluation. Every forecast is built only from candles before its target.</p>
+  <div className="filters">
+   <input aria-label="Research symbol" value={researchSymbol} onChange={e=>setResearchSymbol(e.target.value.toUpperCase())} placeholder="BTCUSDT"/>
+   <select value={researchInterval} onChange={e=>setResearchInterval(e.target.value as '5m'|'15m')}><option value="5m">5 minute</option><option value="15m">15 minute</option></select>
+   <button className="primary-action" disabled={researchBusy||!researchSymbol.trim()} onClick={runResearch}>{researchBusy?'Evaluating…':'Run historical comparison'}</button>
+  </div>
+  {researchMessage&&<p className="hint">{researchMessage}</p>}
+  {research&&<><p className="hint">{research.symbol} · {research.interval} · {research.candles} closed candles · {research.tested_forecasts} walk-forward forecasts</p>
+   <div className="tablewrap"><table><thead><tr><th>MODEL</th><th>FORECASTS</th><th>DIRECTION</th><th>CLOSE ERROR</th><th>OHLC ERROR</th><th>RANGE COVERAGE</th></tr></thead><tbody>{research.models.map((m:any)=><tr key={m.model}><td>{m.model}</td><td>{m.forecasts}</td><td>{n(m.direction_accuracy_pct,1)}%</td><td>{n(m.mean_close_error_pct,4)}%</td><td>{n(m.mean_ohlc_error_pct,4)}%</td><td>{n(m.range_coverage_pct,1)}%</td></tr>)}</tbody></table></div>
+   <p className="hint">{research.methodology} {research.warning}</p>
+   {research.latest_features&&<div className="indicator-grid">{Object.entries(research.latest_features).filter(([k,v])=>k!=='samples'&&v!=null).map(([k,v])=><article key={k}><small>{k.replaceAll('_',' ').toUpperCase()}</small><strong>{typeof v==='number'?v.toPrecision(6):String(v)}</strong></article>)}</div>}
+  </>}
   {message&&<p className="success-note">{message}</p>}
  </section>;
 }
