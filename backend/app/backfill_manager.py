@@ -226,3 +226,39 @@ async def run_backfill_queue(client, concurrency: int = 2):
             await _run_job(client, dict(job))
 
     await asyncio.gather(*(worker() for _ in range(concurrency)))
+
+
+def enqueue_undercovered_backfill(days: int, intervals: list[str]) -> dict:
+    """Queue only active symbols whose stored history is shorter than the requested window."""
+    if days < 1 or days > 365:
+        raise ValueError("days must be between 1 and 365")
+    if not intervals or any(value not in INTERVAL_MS for value in intervals):
+        raise ValueError("intervals must contain 5m and/or 15m")
+    now = int(time.time() * 1000)
+    cutoff = now - days * 86_400_000
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT s.symbol, i.interval, MIN(c.open_time) AS oldest_open_time,
+                      MAX(c.open_time) AS newest_open_time, COUNT(c.open_time) AS candles
+               FROM exchange_symbols s
+               CROSS JOIN (SELECT '5m' AS interval UNION ALL SELECT '15m') i
+               LEFT JOIN candles c ON c.symbol=s.symbol AND c.interval=i.interval
+               WHERE s.status='TRADING' GROUP BY s.symbol,i.interval"""
+        ).fetchall()
+    by_symbol = {}
+    for row in rows:
+        if row["interval"] not in intervals:
+            continue
+        enough = row["candles"] and row["oldest_open_time"] <= cutoff + INTERVAL_MS[row["interval"]]
+        if not enough:
+            by_symbol.setdefault(row["symbol"], set()).add(row["interval"])
+    selected = sorted(by_symbol)
+    queued = 0
+    for offset in range(0, len(selected), 50):
+        chunk = selected[offset:offset + 50]
+        chunk_intervals = sorted(set().union(*(by_symbol[s] for s in chunk)))
+        # Queue the requested intervals for each candidate. Existing rows are upserted
+        # and completed ranges are retained when they already cover the requested window.
+        queued += enqueue_backfill(days, intervals, chunk)
+    return {"days": days, "intervals": intervals, "undercovered_symbols": len(selected),
+            "queued_jobs": queued, "symbols": selected}
