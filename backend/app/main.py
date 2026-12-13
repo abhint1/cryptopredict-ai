@@ -64,6 +64,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
 class BackfillRequest(BaseModel):
     days: int = Field(default=7, ge=1, le=365)
     intervals: list[str] = Field(default_factory=lambda: ["5m", "15m"])
+    symbols: list[str] | None = Field(default=None, max_length=50)
 
 @app.get("/api/health")
 def health():
@@ -136,11 +137,15 @@ async def admin_backfill_start(request: BackfillRequest):
     intervals = sorted(set(request.intervals))
     if not intervals or any(x not in ("5m", "15m") for x in intervals):
         raise HTTPException(400, "intervals must contain 5m and/or 15m")
-    queued = enqueue_backfill(request.days, intervals)
+    try:
+        queued = enqueue_backfill(request.days, intervals, request.symbols)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     task = app.state.backfill_task
     if task is None or task.done():
         app.state.backfill_task = asyncio.create_task(run_backfill_queue(app.state.binance, concurrency=3))
     return {"queued_jobs":queued,"days":request.days,"intervals":intervals,
+            "symbols":request.symbols or "all active USDT perpetual symbols",
             "message":"Backfill queued. Existing jobs are preserved and completed jobs are not downloaded again."}
 
 @app.post("/api/admin/backfill/retry-failed")
