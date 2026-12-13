@@ -2,7 +2,7 @@
 
 A local-first research platform for Binance USDⓈ-M Futures market data and short-horizon prediction research.
 
-> **Current status: Phase 4 — baseline prediction generation and outcome tracking.** The app includes active contract discovery, live tickers, resumable all-symbol historical candle backfills, 5m/15m live kline streams, a market explorer, coin detail charts, and technical indicators. A transparent statistical baseline now generates next-candle forecasts and evaluates them after candle close. This is not a trained ML model and has no proven predictive edge. No profitability or accuracy claims are made.
+> **Current status: Phase 5 — baseline prediction tracking plus walk-forward model comparison.** The app includes active contract discovery, live tickers, resumable all-symbol historical candle backfills, 5m/15m live kline streams, a market explorer, coin detail charts, and technical indicators. A transparent statistical baseline now generates next-candle forecasts and evaluates them after candle close. This is not a trained ML model and has no proven predictive edge. No profitability or accuracy claims are made.
 
 ## Current features
 
@@ -24,7 +24,7 @@ A local-first research platform for Binance USDⓈ-M Futures market data and sho
 
 - Funding-rate, open-interest, and long/short-ratio collectors.
 - Historical downloader optimisation for multi-year/all-contract bulk ingestion.
-- Trained ML model, feature store, walk-forward validation, and calibrated uncertainty intervals.
+- Trained ML model, persistent feature store, calibrated uncertainty intervals, and regime-aware model selection.
 - Cloud deployment or live order execution.
 
 ## Architecture
@@ -127,3 +127,23 @@ This is a software research prototype, not financial advice. It does not place t
 The first forecast model is a transparent baseline, not a trained AI model. It blends short EMA trend and recent momentum into a capped expected return, then uses recent true-range volatility to form a forecast high/low envelope. It requires at least 25 closed candles for a symbol/timeframe.
 
 A background task creates a forecast for the next 5m or 15m candle and stores it with a model version and timestamps. Once Binance marks that target candle closed, the evaluator records actual OHLC and scores direction correctness, close-price error, OHLC mean absolute percentage error, and range coverage. The dashboard displays aggregate results, latest forecasts, and a symbol/timeframe leaderboard after five evaluated samples. Early leaderboard rows are noisy; do not use them as a trading signal.
+
+
+## Walk-forward research (Phase 5)
+
+The research endpoint compares four transparent baselines on a selected symbol and timeframe:
+
+- Naive persistence (next close equals the last close).
+- Existing drift + ATR baseline.
+- EMA/momentum + ATR baseline.
+- Mean-reversion + ATR baseline.
+
+It also reports causal features such as 1/3/6/12-candle returns, EMA spread, ATR percentage, realised volatility and volume ratio. The rolling-origin evaluator uses only closed candles earlier than each target candle; it never uses the target candle to build that forecast.
+
+Example:
+
+```text
+GET /api/research/walk-forward?symbol=BTCUSDT&interval=5m&limit=1000&min_train=60
+```
+
+The response compares direction accuracy, close-price error, OHLC mean absolute percentage error and range coverage. This is an offline historical comparison, not a profitability test or trading signal. Use sufficiently large, chronological samples and later add fees, slippage, funding and untouched out-of-sample periods before drawing conclusions.
