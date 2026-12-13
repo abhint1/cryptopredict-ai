@@ -10,6 +10,7 @@ from .collector import ticker_stream, kline_stream
 from .indicators import calculate_indicators
 from .backfill_manager import enqueue_backfill, backfill_summary, run_backfill_queue
 from .predictions import generate_pending_predictions, evaluate_closed_predictions, prediction_summary
+from .research import walk_forward_backtest
 
 logging.basicConfig(level=logging.INFO)
 
@@ -181,3 +182,17 @@ def predictions_generate():
     evaluated = evaluate_closed_predictions()
     created = generate_pending_predictions()
     return {"created": created, "evaluated": evaluated, "model": "drift_atr_baseline_v1"}
+
+
+@app.get("/api/research/walk-forward")
+def research_walk_forward(
+    symbol: str = Query(..., min_length=3, max_length=30),
+    interval: str = Query("5m", pattern="^(5m|15m)$"),
+    limit: int = Query(1000, ge=100, le=5000),
+    min_train: int = Query(60, ge=25, le=1000),
+):
+    with connect() as conn:
+        exists = conn.execute("SELECT 1 FROM exchange_symbols WHERE symbol=?", (symbol.upper(),)).fetchone()
+    if not exists:
+        raise HTTPException(404, "Unknown active USDT perpetual symbol")
+    return walk_forward_backtest(symbol, interval, limit, min_train)
