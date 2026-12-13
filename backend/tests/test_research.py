@@ -40,13 +40,13 @@ def test_walk_forward_requires_enough_closed_candles(tmp_path, monkeypatch):
     monkeypatch.setattr(config.settings, "database_path", str(tmp_path / "research.db"))
     init_db()
     with connect() as conn:
-        for row in rows(20):
+        for row in rows(30):
             conn.execute(
                 """INSERT INTO candles(symbol,interval,open_time,close_time,open,high,low,close,volume,is_closed)
                    VALUES(?,?,?,?,?,?,?,?,?,1)""",
                 ("BTCUSDT", "5m", row["open_time"], row["open_time"] + 299999,
                  row["open"], row["high"], row["low"], row["close"], row["volume"]),
             )
-    result = walk_forward_backtest("BTCUSDT", "5m", limit=100, min_train=15)
+    result = walk_forward_backtest("BTCUSDT", "5m", limit=100, min_train=25)
     assert result["tested_forecasts"] == 5
     assert result["models"]
