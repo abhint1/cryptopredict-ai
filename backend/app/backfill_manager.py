@@ -98,11 +98,40 @@ def backfill_summary():
                 """
             )
         ]
+        raw_coverage = conn.execute(
+            """
+            SELECT s.symbol, i.interval, COUNT(c.open_time) AS candles,
+                   MIN(c.open_time) AS oldest_open_time,
+                   MAX(c.open_time) AS newest_open_time,
+                   SUM(CASE WHEN c.is_closed=1 THEN 1 ELSE 0 END) AS closed_candles
+            FROM exchange_symbols s
+            CROSS JOIN (SELECT '5m' AS interval UNION ALL SELECT '15m') i
+            LEFT JOIN candles c ON c.symbol=s.symbol AND c.interval=i.interval
+            WHERE s.status='TRADING'
+            GROUP BY s.symbol,i.interval
+            ORDER BY s.symbol,i.interval
+            """
+        ).fetchall()
+        interval_ms = {"5m": 300_000, "15m": 900_000}
+        coverage_details = []
+        for row in raw_coverage:
+            item = dict(row)
+            step = interval_ms[item["interval"]]
+            if item["candles"] and item["oldest_open_time"] is not None:
+                span = max(1, (item["newest_open_time"] - item["oldest_open_time"]) // step + 1)
+                item["observed_span_candles"] = span
+                item["estimated_missing_candles"] = max(0, span - item["candles"])
+                item["coverage_pct"] = round(100 * item["candles"] / span, 2)
+                item["history_days"] = round((item["newest_open_time"] - item["oldest_open_time"] + step) / 86_400_000, 2)
+            else:
+                item.update({"observed_span_candles": 0, "estimated_missing_candles": 0,
+                             "coverage_pct": 0.0, "history_days": 0.0})
     return {
         "total_symbols": total_symbols,
         "statuses": totals,
         "recent_jobs": recent,
         "coverage": coverage,
+        "coverage_details": coverage_details,
     }
 
 
