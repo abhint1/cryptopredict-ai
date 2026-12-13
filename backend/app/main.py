@@ -8,7 +8,7 @@ from .db import connect, init_db
 from .binance import BinanceClient, sync_symbols, sync_tickers
 from .collector import ticker_stream, kline_stream
 from .indicators import calculate_indicators
-from .backfill_manager import enqueue_backfill, backfill_summary, run_backfill_queue
+from .backfill_manager import enqueue_backfill, enqueue_undercovered_backfill, backfill_summary, run_backfill_queue
 from .predictions import generate_pending_predictions, evaluate_closed_predictions, prediction_summary
 from .research import walk_forward_backtest
 from .ml_research import ml_walk_forward_backtest
@@ -262,3 +262,20 @@ def research_universe(
         "interval": interval, "requested_symbols": requested, "results": results,
         "warning": "Compare only symbols with sufficient, clean and comparable historical coverage.",
     }
+
+
+@app.post("/api/admin/backfill/undercovered")
+async def admin_backfill_undercovered(request: BackfillRequest):
+    intervals = sorted(set(request.intervals))
+    if not intervals or any(x not in ("5m", "15m") for x in intervals):
+        raise HTTPException(400, "intervals must contain 5m and/or 15m")
+    try:
+        result = enqueue_undercovered_backfill(request.days, intervals)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    task = app.state.backfill_task
+    if result["queued_jobs"] and (task is None or task.done()):
+        app.state.backfill_task = asyncio.create_task(run_backfill_queue(app.state.binance, concurrency=3))
+    result["symbols"] = result["symbols"][:20]
+    result["message"] = "Only symbols with insufficient history were queued. Existing candle rows are safely upserted."
+    return result
