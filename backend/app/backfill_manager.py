@@ -254,11 +254,9 @@ def enqueue_undercovered_backfill(days: int, intervals: list[str]) -> dict:
             by_symbol.setdefault(row["symbol"], set()).add(row["interval"])
     selected = sorted(by_symbol)
     queued = 0
-    for offset in range(0, len(selected), 50):
-        chunk = selected[offset:offset + 50]
-        chunk_intervals = sorted(set().union(*(by_symbol[s] for s in chunk)))
-        # Queue the requested intervals for each candidate. Existing rows are upserted
-        # and completed ranges are retained when they already cover the requested window.
-        queued += enqueue_backfill(days, intervals, chunk)
+    # Queue only the missing timeframe(s) for each symbol; do not redownload
+    # a timeframe that already has the requested historical start.
+    for symbol in selected:
+        queued += enqueue_backfill(days, sorted(by_symbol[symbol]), [symbol])
     return {"days": days, "intervals": intervals, "undercovered_symbols": len(selected),
             "queued_jobs": queued, "symbols": selected}
