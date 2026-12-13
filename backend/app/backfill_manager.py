@@ -126,6 +126,7 @@ def backfill_summary():
             else:
                 item.update({"observed_span_candles": 0, "estimated_missing_candles": 0,
                              "coverage_pct": 0.0, "history_days": 0.0})
+            coverage_details.append(item)
     return {
         "total_symbols": total_symbols,
         "statuses": totals,
