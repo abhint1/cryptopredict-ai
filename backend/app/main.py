@@ -235,12 +235,12 @@ def research_data_quality(
 def research_universe(
     symbols: str = Query("BTCUSDT,ETHUSDT,SOLUSDT", min_length=3, max_length=600),
     interval: str = Query("5m", pattern="^(5m|15m)$"),
-    limit: int = Query(1000, ge=100, le=5000),
+    limit: int = Query(1000, ge=100, le=1500),
     min_train: int = Query(120, ge=60, le=1000),
 ):
     requested = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))
-    if not requested or len(requested) > 20:
-        raise HTTPException(422, "Provide between 1 and 20 comma-separated symbols")
+    if not requested or len(requested) > 10:
+        raise HTTPException(422, "Provide between 1 and 10 comma-separated symbols")
     results = []
     for symbol in requested:
         with connect() as conn:
