@@ -11,6 +11,8 @@ export default function PredictionPanel(){
  const generate=async()=>{setBusy(true);setMessage('');try{const r=await fetch(API+'/api/predictions/generate',{method:'POST'});const d=await r.json();if(!r.ok)throw new Error(d.detail||'Generation failed');setMessage('Created '+d.created+' new forecasts; evaluated '+d.evaluated+' completed forecasts.');refresh()}catch(e:any){setMessage(e.message)}finally{setBusy(false)}};
  const [researchSymbol,setResearchSymbol]=React.useState('BTCUSDT'),[researchInterval,setResearchInterval]=React.useState<'5m'|'15m'>('5m'),[research,setResearch]=React.useState<any>(null),[researchBusy,setResearchBusy]=React.useState(false),[researchMessage,setResearchMessage]=React.useState('');
  const runResearch=async()=>{setResearchBusy(true);setResearchMessage('');try{const url=API+'/api/research/walk-forward?symbol='+encodeURIComponent(researchSymbol.trim().toUpperCase())+'&interval='+researchInterval+'&limit=1000&min_train=60';const r=await fetch(url);const d=await r.json();if(!r.ok)throw new Error(d.detail||'Research request failed');setResearch(d);if(!d.tested_forecasts)setResearchMessage(d.message||'Not enough history yet.')}catch(e:any){setResearchMessage(e.message);setResearch(null)}finally{setResearchBusy(false)}};
+ const [ml,setMl]=React.useState<any>(null),[mlBusy,setMlBusy]=React.useState(false),[mlMessage,setMlMessage]=React.useState('');
+ const runMl=async()=>{setMlBusy(true);setMlMessage('');try{const url=API+'/api/research/ml-walk-forward?symbol='+encodeURIComponent(researchSymbol.trim().toUpperCase())+'&interval='+researchInterval+'&limit=1000&min_train=120&refit_every=12';const r=await fetch(url);const d=await r.json();if(!r.ok)throw new Error(d.detail||'ML research request failed');setMl(d);if(!d.tested_forecasts)setMlMessage(d.message||'Not enough history yet.')}catch(e:any){setMlMessage(e.message);setMl(null)}finally{setMlBusy(false)}};
  const overall=data?.overall||{};
  return <section className="panel prediction-panel">
   <div className="panelhead"><div><h2>Prediction lab</h2><p>Next-candle forecasts for 5m and 15m markets · baseline model v1</p></div><button className="primary-action" disabled={busy} onClick={generate}>{busy?'Generating…':'Generate / evaluate now'}</button></div>
@@ -39,6 +41,16 @@ export default function PredictionPanel(){
    <div className="tablewrap"><table><thead><tr><th>MODEL</th><th>FORECASTS</th><th>DIRECTION</th><th>CLOSE ERROR</th><th>OHLC ERROR</th><th>RANGE COVERAGE</th></tr></thead><tbody>{research.models.map((m:any)=><tr key={m.model}><td>{m.model}</td><td>{m.forecasts}</td><td>{n(m.direction_accuracy_pct,1)}%</td><td>{n(m.mean_close_error_pct,4)}%</td><td>{n(m.mean_ohlc_error_pct,4)}%</td><td>{n(m.range_coverage_pct,1)}%</td></tr>)}</tbody></table></div>
    <p className="hint">{research.methodology} {research.warning}</p>
    {research.latest_features&&<div className="indicator-grid">{Object.entries(research.latest_features).filter(([k,v])=>k!=='samples'&&v!=null).map(([k,v])=><article key={k}><small>{k.replaceAll('_',' ').toUpperCase()}</small><strong>{typeof v==='number'?v.toPrecision(6):String(v)}</strong></article>)}</div>}
+  </>}
+  <h3 className="subheading">Machine-learning benchmark · Random Forest</h3>
+  <p className="hint">Expanding-window evaluation. The model is periodically refit using only earlier closed candles. Compare this result with the baseline section above; neither result is a trading signal.</p>
+  <div className="filters">
+   <button className="primary-action" disabled={mlBusy||!researchSymbol.trim()} onClick={runMl}>{mlBusy?'Training / evaluating…':'Run ML walk-forward'}</button>
+  </div>
+  {mlMessage&&<p className="hint">{mlMessage}</p>}
+  {ml&&<><p className="hint">{ml.symbol} · {ml.interval} · {ml.candles} closed candles · {ml.tested_forecasts} out-of-sample forecasts · {ml.refits} refits</p>
+   {ml.models?.length>0&&<div className="tablewrap"><table><thead><tr><th>MODEL</th><th>FORECASTS</th><th>DIRECTION</th><th>CLOSE ERROR</th><th>OHLC ERROR</th><th>RANGE COVERAGE</th></tr></thead><tbody>{ml.models.map((m:any)=><tr key={m.model}><td>{m.model}</td><td>{m.forecasts}</td><td>{n(m.direction_accuracy_pct,1)}%</td><td>{n(m.mean_close_error_pct,4)}%</td><td>{n(m.mean_ohlc_error_pct,4)}%</td><td>{n(m.range_coverage_pct,1)}%</td></tr>)}</tbody></table></div>}
+   <p className="hint">{ml.methodology} {ml.warning}</p>
   </>}
   {message&&<p className="success-note">{message}</p>}
  </section>;
