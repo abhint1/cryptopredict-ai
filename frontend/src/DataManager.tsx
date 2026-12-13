@@ -25,6 +25,8 @@ export default function DataManager(){
    <div className="interval-picks"><label><input type="checkbox" checked={intervals.includes('5m')} onChange={e=>setIntervals(v=>e.target.checked?[...v,'5m']:v.filter(x=>x!=='5m'))}/> 5-minute</label><label><input type="checkbox" checked={intervals.includes('15m')} onChange={e=>setIntervals(v=>e.target.checked?[...v,'15m']:v.filter(x=>x!=='15m'))}/> 15-minute</label></div>
    <button disabled={busy||!intervals.length} onClick={start}>{busy?'Working…':'Start / resume download'}</button>
    <button className="secondary-action" disabled={busy||!(jobs.failed?.jobs)} onClick={retry}>Retry failed ({jobs.failed?.jobs||0})</button>
+   <button className="secondary-action" disabled={busy||!intervals.length} onClick={async()=>{setBusy(true);setError('');setMessage('');try{const r=await fetch(API+'/api/admin/backfill/undercovered',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days,intervals})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not queue under-covered symbols');setMessage(data.undercovered_symbols+' under-covered symbols found; '+data.queued_jobs+' jobs queued.');refresh()}catch(e:any){setError(e.message)}finally{setBusy(false)}}}>Backfill under-covered</button>
+
   </div>
   {message&&<p className="success-note">{message}</p>}{error&&<p className="error">{error}</p>}
   <div className="data-stats">
