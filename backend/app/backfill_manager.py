@@ -10,16 +10,31 @@ INTERVAL_MS = {"5m": 300_000, "15m": 900_000}
 _VALID_SYMBOL = re.compile(r"^[A-Z0-9]{2,30}$")
 
 
-def enqueue_backfill(days: int, intervals: list[str]) -> int:
+def enqueue_backfill(days: int, intervals: list[str], selected_symbols: list[str] | None = None) -> int:
     now = int(time.time() * 1000)
     start = now - days * 86_400_000
     with connect() as conn:
-        symbols = [
-            r[0] for r in conn.execute(
-                "SELECT symbol FROM exchange_symbols WHERE status='TRADING' ORDER BY symbol"
-            )
-            if _VALID_SYMBOL.fullmatch(r[0]) and r[0].isascii()
-        ]
+        if selected_symbols:
+            requested = list(dict.fromkeys(s.strip().upper() for s in selected_symbols if s.strip()))
+            if not requested or len(requested) > 50:
+                raise ValueError("Provide between 1 and 50 symbols")
+            placeholders = ",".join("?" for _ in requested)
+            symbols = [
+                r[0] for r in conn.execute(
+                    f"SELECT symbol FROM exchange_symbols WHERE status='TRADING' AND symbol IN ({placeholders}) ORDER BY symbol",
+                    requested,
+                )
+            ]
+            unknown = sorted(set(requested) - set(symbols))
+            if unknown:
+                raise ValueError("Unknown or inactive symbols: " + ", ".join(unknown))
+        else:
+            symbols = [
+                r[0] for r in conn.execute(
+                    "SELECT symbol FROM exchange_symbols WHERE status='TRADING' ORDER BY symbol"
+                )
+                if _VALID_SYMBOL.fullmatch(r[0]) and r[0].isascii()
+            ]
         count = 0
         for symbol in symbols:
             for interval in intervals:
