@@ -12,6 +12,7 @@ from .backfill_manager import enqueue_backfill, backfill_summary, run_backfill_q
 from .predictions import generate_pending_predictions, evaluate_closed_predictions, prediction_summary
 from .research import walk_forward_backtest
 from .ml_research import ml_walk_forward_backtest
+from .data_quality import candle_quality_report
 
 logging.basicConfig(level=logging.INFO)
 
@@ -215,3 +216,44 @@ def research_ml_walk_forward(
         return ml_walk_forward_backtest(symbol, interval, limit, min_train, refit_every)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/research/data-quality")
+def research_data_quality(
+    symbol: str = Query(..., min_length=3, max_length=30),
+    interval: str = Query("5m", pattern="^(5m|15m)$"),
+    limit: int = Query(5000, ge=100, le=20000),
+):
+    with connect() as conn:
+        exists = conn.execute("SELECT 1 FROM exchange_symbols WHERE symbol=?", (symbol.upper(),)).fetchone()
+    if not exists:
+        raise HTTPException(404, "Unknown active USDT perpetual symbol")
+    return candle_quality_report(symbol, interval, limit)
+
+
+@app.get("/api/research/universe")
+def research_universe(
+    symbols: str = Query("BTCUSDT,ETHUSDT,SOLUSDT", min_length=3, max_length=600),
+    interval: str = Query("5m", pattern="^(5m|15m)$"),
+    limit: int = Query(1000, ge=100, le=5000),
+    min_train: int = Query(120, ge=60, le=1000),
+):
+    requested = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))
+    if not requested or len(requested) > 20:
+        raise HTTPException(422, "Provide between 1 and 20 comma-separated symbols")
+    results = []
+    for symbol in requested:
+        with connect() as conn:
+            exists = conn.execute("SELECT 1 FROM exchange_symbols WHERE symbol=?", (symbol,)).fetchone()
+        if not exists:
+            results.append({"symbol": symbol, "error": "Unknown active USDT perpetual symbol"})
+            continue
+        results.append({
+            "symbol": symbol,
+            "data_quality": candle_quality_report(symbol, interval, limit),
+            "baseline_backtest": walk_forward_backtest(symbol, interval, limit, min_train),
+        })
+    return {
+        "interval": interval, "requested_symbols": requested, "results": results,
+        "warning": "Compare only symbols with sufficient, clean and comparable historical coverage.",
+    }
