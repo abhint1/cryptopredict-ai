@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import DataManager from './DataManager';
+import PredictionPanel from './PredictionPanel';
 
 const API='http://localhost:8000';
 type Market={symbol:string;base_asset:string;quote_asset:string;status:string;last_price:number|null;price_change_percent:number|null;quote_volume:number|null;high_price:number|null;low_price:number|null};
@@ -38,6 +39,7 @@ function App(){
  <section className="stats"><article><small>ACTIVE CONTRACTS</small><strong>{health?.symbols??'—'}</strong></article><article><small>LIVE TICKERS</small><strong>{health?.tickers??'—'}</strong></article><article><small>STORED CANDLES</small><strong>{health?.candles??'0'}</strong></article><article><small>AI PREDICTIONS</small><strong>Phase 3</strong></article></section>
  <section className="panel"><div className="panelhead"><div><h2>USDT Perpetual Markets</h2><p>{markets.length} contracts loaded · Live statistics refresh every 5 seconds · Select a row for analytics</p></div><div className="filters"><input placeholder="Search all symbols…" value={query} onChange={e=>setQuery(e.target.value)}/><select value={sort} onChange={e=>setSort(e.target.value)}><option value="quote_volume">Sort: Volume</option><option value="price_change_percent">Sort: 24h change</option><option value="last_price">Sort: Price</option><option value="symbol">Sort: Symbol</option></select></div></div>
  <div className="tablewrap"><table><thead><tr><th>CONTRACT</th><th>LAST PRICE</th><th>24H CHANGE</th><th>24H VOLUME (USDT)</th><th>24H HIGH</th><th>24H LOW</th></tr></thead><tbody>{markets.map(m=><tr className="clickable" key={m.symbol} onClick={()=>setSelected(m.symbol)}><td><b>{m.base_asset}</b><small>{m.symbol}</small></td><td>{money(m.last_price)}</td><td className={(m.price_change_percent||0)>=0?'up':'down'}>{pct(m.price_change_percent)}</td><td>{compact(m.quote_volume)}</td><td>{money(m.high_price)}</td><td>{money(m.low_price)}</td></tr>)}</tbody></table>{!markets.length&&<div className="empty">No markets found. Check that the backend is running.</div>}</div><div className="tablefoot">Showing {markets.length} matching contracts. Search filters the full exchange symbol list.</div></section>
+ <PredictionPanel/>
  <DataManager/>
  <footer>Research prototype · No trading execution · Predictions are not available yet</footer></main>;
 }

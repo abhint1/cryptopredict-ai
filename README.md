@@ -2,7 +2,7 @@
 
 A local-first research platform for Binance USDⓈ-M Futures market data and short-horizon prediction research.
 
-> **Current status: Phase 3 — historical data manager and live candle ingestion.** The app includes active contract discovery, live tickers, resumable all-symbol historical candle backfills, 5m/15m live kline streams, a market explorer, coin detail charts, and technical indicators. The prediction/model engine is not implemented yet. No profitability or accuracy claims are made.
+> **Current status: Phase 4 — baseline prediction generation and outcome tracking.** The app includes active contract discovery, live tickers, resumable all-symbol historical candle backfills, 5m/15m live kline streams, a market explorer, coin detail charts, and technical indicators. A transparent statistical baseline now generates next-candle forecasts and evaluates them after candle close. This is not a trained ML model and has no proven predictive edge. No profitability or accuracy claims are made.
 
 ## Current features
 
@@ -16,13 +16,15 @@ A local-first research platform for Binance USDⓈ-M Futures market data and sho
 - Dashboard to start downloads, inspect queue status, retry failures, and view stored candle coverage.
 - Searchable market explorer and individual contract detail pages.
 - Candlestick chart plus EMA 20/50/200, RSI 14, MACD, Bollinger Bands, and ATR 14.
+- Next-candle 5m/15m OHLC forecasts from an explainable drift + volatility baseline.
+- Prediction archive, post-close OHLC scoring, error metrics, and per-symbol/timeframe leaderboard.
 - FastAPI docs at `http://localhost:8000/docs`.
 
 ## Not implemented yet
 
 - Funding-rate, open-interest, and long/short-ratio collectors.
 - Historical downloader optimisation for multi-year/all-contract bulk ingestion.
-- Feature store, model training/inference, prediction archive, and forecast outcome evaluation.
+- Trained ML model, feature store, walk-forward validation, and calibrated uncertainty intervals.
 - Cloud deployment or live order execution.
 
 ## Architecture
@@ -90,6 +92,8 @@ Open the dashboard's **Historical data manager** panel. Choose a date window and
 - `GET /api/admin/backfill/status`
 - `POST /api/admin/backfill/start` with JSON such as `{"days":7,"intervals":["5m","15m"]}`
 - `POST /api/admin/backfill/retry-failed`
+- `GET /api/predictions/summary`
+- `POST /api/predictions/generate`
 - `GET /api/admin/coverage`
 - `POST /api/admin/sync`
 
@@ -107,3 +111,10 @@ The admin endpoints have no authentication and are intended only for local devel
 8. Never represent a forecast as certainty or a guarantee of profit.
 
 This is a software research prototype, not financial advice. It does not place trades and should not be connected to exchange trading credentials.
+
+
+## Prediction lab (Phase 4)
+
+The first forecast model is a transparent baseline, not a trained AI model. It blends short EMA trend and recent momentum into a capped expected return, then uses recent true-range volatility to form a forecast high/low envelope. It requires at least 25 closed candles for a symbol/timeframe.
+
+A background task creates a forecast for the next 5m or 15m candle and stores it with a model version and timestamps. Once Binance marks that target candle closed, the evaluator records actual OHLC and scores direction correctness, close-price error, OHLC mean absolute percentage error, and range coverage. The dashboard displays aggregate results, latest forecasts, and a symbol/timeframe leaderboard after five evaluated samples. Early leaderboard rows are noisy; do not use them as a trading signal.

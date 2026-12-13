@@ -30,6 +30,22 @@ CREATE TABLE IF NOT EXISTS backfill_jobs (
  PRIMARY KEY(symbol, interval)
 );
 CREATE INDEX IF NOT EXISTS idx_backfill_status ON backfill_jobs(status, updated_at);
+CREATE TABLE IF NOT EXISTS predictions (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ symbol TEXT NOT NULL, interval TEXT NOT NULL,
+ source_open_time INTEGER NOT NULL, target_open_time INTEGER NOT NULL,
+ created_at INTEGER NOT NULL, model_version TEXT NOT NULL,
+ predicted_open REAL NOT NULL, predicted_high REAL NOT NULL,
+ predicted_low REAL NOT NULL, predicted_close REAL NOT NULL,
+ expected_return REAL NOT NULL, range_width_pct REAL NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending',
+ evaluated_at INTEGER, actual_open REAL, actual_high REAL, actual_low REAL, actual_close REAL,
+ direction_correct INTEGER, open_error_pct REAL, high_error_pct REAL,
+ low_error_pct REAL, close_error_pct REAL, ohlc_mae_pct REAL, range_covered INTEGER,
+ UNIQUE(symbol, interval, target_open_time, model_version)
+);
+CREATE INDEX IF NOT EXISTS idx_predictions_status ON predictions(status, target_open_time);
+CREATE INDEX IF NOT EXISTS idx_predictions_leaderboard ON predictions(symbol, interval, status);
 """
 
 def connect():

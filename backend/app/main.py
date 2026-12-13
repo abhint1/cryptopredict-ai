@@ -9,8 +9,22 @@ from .binance import BinanceClient, sync_symbols, sync_tickers
 from .collector import ticker_stream, kline_stream
 from .indicators import calculate_indicators
 from .backfill_manager import enqueue_backfill, backfill_summary, run_backfill_queue
+from .predictions import generate_pending_predictions, evaluate_closed_predictions, prediction_summary
 
 logging.basicConfig(level=logging.INFO)
+
+async def prediction_loop():
+    while True:
+        try:
+            evaluated = evaluate_closed_predictions()
+            created = generate_pending_predictions()
+            if created or evaluated:
+                logging.info("Prediction cycle: %s created, %s evaluated", created, evaluated)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.exception("Prediction cycle failed")
+        await asyncio.sleep(15)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -26,6 +40,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(ticker_stream()),
         asyncio.create_task(kline_stream("5m")),
         asyncio.create_task(kline_stream("15m")),
+        asyncio.create_task(prediction_loop()),
     ]
     app.state.binance = client
     app.state.backfill_task = None
@@ -56,7 +71,7 @@ def health():
         closed = conn.execute("SELECT COUNT(*) FROM candles WHERE is_closed=1").fetchone()[0]
     return {"status":"ok", "exchange":"Binance USD-M Futures", "symbols":symbols,
             "tickers":tickers, "candles":candles, "closed_candles":closed,
-            "prediction_engine":"not_started"}
+            "prediction_engine":"drift_atr_baseline_v1"}
 
 @app.get("/api/markets")
 def markets(q: str | None = None,
@@ -154,3 +169,15 @@ async def admin_sync():
     symbols = await sync_symbols(client)
     tickers = await sync_tickers(client)
     return {"symbols_synced":symbols,"tickers_synced":tickers}
+
+
+@app.get("/api/predictions/summary")
+def predictions_status():
+    return prediction_summary()
+
+
+@app.post("/api/predictions/generate")
+def predictions_generate():
+    evaluated = evaluate_closed_predictions()
+    created = generate_pending_predictions()
+    return {"created": created, "evaluated": evaluated, "model": "drift_atr_baseline_v1"}
