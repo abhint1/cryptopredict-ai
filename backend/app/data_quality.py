@@ -70,8 +70,8 @@ def candle_quality_report(symbol: str, interval: str, limit: int = 5000) -> dict
         "misaligned_timestamp_count": misaligned,
         "sample_gaps": gaps[:20],
         "quality_status": (
-            "insufficient_data" if len(data) < 100
-            else "issues_found" if gaps or invalid_ohlc or invalid_volume or unclosed or misaligned
+            "issues_found" if gaps or invalid_ohlc or invalid_volume or unclosed or misaligned
+            else "insufficient_data" if len(data) < 100
             else "clean"
         ),
         "note": "Gap counts describe missing intervals between stored records; they do not prove exchange data was unavailable.",
