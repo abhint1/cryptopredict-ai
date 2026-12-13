@@ -11,6 +11,7 @@ from .indicators import calculate_indicators
 from .backfill_manager import enqueue_backfill, backfill_summary, run_backfill_queue
 from .predictions import generate_pending_predictions, evaluate_closed_predictions, prediction_summary
 from .research import walk_forward_backtest
+from .ml_research import ml_walk_forward_backtest
 
 logging.basicConfig(level=logging.INFO)
 
@@ -196,3 +197,21 @@ def research_walk_forward(
     if not exists:
         raise HTTPException(404, "Unknown active USDT perpetual symbol")
     return walk_forward_backtest(symbol, interval, limit, min_train)
+
+
+@app.get("/api/research/ml-walk-forward")
+def research_ml_walk_forward(
+    symbol: str = Query(..., min_length=3, max_length=30),
+    interval: str = Query("5m", pattern="^(5m|15m)$"),
+    limit: int = Query(1000, ge=150, le=2000),
+    min_train: int = Query(120, ge=60, le=1000),
+    refit_every: int = Query(12, ge=1, le=100),
+):
+    with connect() as conn:
+        exists = conn.execute("SELECT 1 FROM exchange_symbols WHERE symbol=?", (symbol.upper(),)).fetchone()
+    if not exists:
+        raise HTTPException(404, "Unknown active USDT perpetual symbol")
+    try:
+        return ml_walk_forward_backtest(symbol, interval, limit, min_train, refit_every)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
