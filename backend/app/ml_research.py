@@ -106,10 +106,16 @@ def _forecast(model, history: list[dict], model_version: str = MODEL_VERSION) ->
 
 
 def _metric_row(model_name: str, scores: list[dict]) -> dict:
+    directional = [x for x in scores if x["direction_called"]]
     return {
         "model": model_name,
         "forecasts": len(scores),
-        "direction_accuracy_pct": mean(x["direction_correct"] for x in scores) * 100,
+        "directional_forecasts": len(directional),
+        "directional_coverage_pct": len(directional) / len(scores) * 100 if scores else 0.0,
+        "direction_accuracy_pct": (
+            mean(x["direction_correct"] for x in directional) * 100
+            if directional else None
+        ),
         "mean_close_error_pct": mean(x["close_error_pct"] for x in scores),
         "mean_ohlc_error_pct": mean(x["ohlc_mae_pct"] for x in scores),
         "range_coverage_pct": mean(x["range_covered"] for x in scores) * 100,
