@@ -149,6 +149,13 @@ def ml_walk_forward_backtest(
         "refits": refits,
         "refit_every": refit_every,
         "models": comparison_models,
+        "directional_forecasts": sum(x["direction_called"] for x in scores),
+        "directional_coverage_pct": sum(x["direction_called"] for x in scores) / count * 100,
+        "direction_accuracy_pct": (
+            sum(x["direction_correct"] for x in scores) /
+            sum(x["direction_called"] for x in scores) * 100
+            if sum(x["direction_called"] for x in scores) else None
+        ),
         "comparison": {
             "type": "same_window",
             "baseline_tested_forecasts": baseline_result.get("tested_forecasts", 0),
