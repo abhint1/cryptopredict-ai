@@ -105,7 +105,9 @@ def _score(prediction: dict, actual: dict) -> dict:
         for key in ("open", "high", "low", "close")
     }
     return {
-        "direction_correct": int(predicted_direction == actual_direction),
+        # A flat forecast is an abstention, not automatically a wrong direction.
+        "direction_called": int(predicted_direction != 0),
+        "direction_correct": int(predicted_direction != 0 and predicted_direction == actual_direction),
         "close_error_pct": errors["close"],
         "ohlc_mae_pct": sum(errors.values()) / 4,
         "range_covered": int(prediction["low"] <= actual["low"] and prediction["high"] >= actual["high"]),
@@ -144,7 +146,13 @@ def walk_forward_backtest(symbol: str, interval: str, limit: int = 1000, min_tra
         results.append({
             "model": name,
             "forecasts": count,
-            "direction_accuracy_pct": sum(x["direction_correct"] for x in scores) / count * 100,
+            "directional_forecasts": sum(x["direction_called"] for x in scores),
+            "directional_coverage_pct": sum(x["direction_called"] for x in scores) / count * 100,
+            "direction_accuracy_pct": (
+                sum(x["direction_correct"] for x in scores) /
+                sum(x["direction_called"] for x in scores) * 100
+                if sum(x["direction_called"] for x in scores) else None
+            ),
             "mean_close_error_pct": sum(x["close_error_pct"] for x in scores) / count,
             "mean_ohlc_error_pct": sum(x["ohlc_mae_pct"] for x in scores) / count,
             "range_coverage_pct": sum(x["range_covered"] for x in scores) / count * 100,
