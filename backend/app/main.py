@@ -264,6 +264,47 @@ def research_universe(
     }
 
 
+@app.get("/api/research/universe-ml")
+def research_universe_ml(
+    symbols: str = Query("BTCUSDT,ETHUSDT,SOLUSDT", min_length=3, max_length=600),
+    interval: str = Query("5m", pattern="^(5m|15m)$"),
+    limit: int = Query(1000, ge=150, le=2000),
+    min_train: int = Query(120, ge=60, le=1000),
+    refit_every: int = Query(12, ge=1, le=100),
+):
+    requested = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))
+    if not requested or len(requested) > 10:
+        raise HTTPException(422, "Provide between 1 and 10 comma-separated symbols")
+    results = []
+    for symbol in requested:
+        with connect() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM exchange_symbols WHERE symbol=?", (symbol,)
+            ).fetchone()
+        if not exists:
+            results.append({"symbol": symbol, "error": "Unknown active USDT perpetual symbol"})
+            continue
+        try:
+            quality = candle_quality_report(symbol, interval, limit)
+            benchmark = ml_walk_forward_backtest(
+                symbol, interval, limit, min_train, refit_every
+            )
+            results.append({
+                "symbol": symbol, "data_quality": quality,
+                "benchmark": benchmark,
+            })
+        except ValueError as exc:
+            results.append({"symbol": symbol, "error": str(exc)})
+    return {
+        "interval": interval, "requested_symbols": requested,
+        "results": results,
+        "warning": (
+            "Research only. Compare symbols only when candle coverage and market history "
+            "are sufficiently comparable. No result is a trading signal."
+        ),
+    }
+
+
 @app.post("/api/admin/backfill/undercovered")
 async def admin_backfill_undercovered(request: BackfillRequest):
     intervals = sorted(set(request.intervals))
