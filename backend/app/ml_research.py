@@ -5,7 +5,7 @@ from statistics import mean
 
 from sklearn.ensemble import RandomForestRegressor
 
-from .research import build_features, _score
+from .research import build_features, _score, walk_forward_backtest
 
 FEATURE_KEYS = (
     "return_1", "return_3", "return_6", "return_12",
@@ -124,6 +124,22 @@ def ml_walk_forward_backtest(
         scores.append(_score(prediction, data[target_index]))
 
     count = len(scores)
+    # Compare ML and transparent baselines on the exact same target candles.
+    # This avoids misleading comparisons when their warm-up windows differ.
+    baseline_result = walk_forward_backtest(
+        symbol=symbol, interval=interval, limit=limit, min_train=min_train
+    )
+    if baseline_result.get("tested_forecasts") != count:
+        raise RuntimeError("ML and baseline benchmark windows do not match")
+    comparison_models = baseline_result.get("models", []) + [{
+        "model": MODEL_VERSION,
+        "forecasts": count,
+        "direction_accuracy_pct": mean(x["direction_correct"] for x in scores) * 100,
+        "mean_close_error_pct": mean(x["close_error_pct"] for x in scores),
+        "mean_ohlc_error_pct": mean(x["ohlc_mae_pct"] for x in scores),
+        "range_coverage_pct": mean(x["range_covered"] for x in scores) * 100,
+    }]
+    comparison_models.sort(key=lambda x: (x["mean_ohlc_error_pct"], x["mean_close_error_pct"]))
     return {
         "symbol": symbol.upper(),
         "interval": interval,
@@ -132,14 +148,14 @@ def ml_walk_forward_backtest(
         "tested_forecasts": count,
         "refits": refits,
         "refit_every": refit_every,
-        "models": [{
-            "model": MODEL_VERSION,
-            "forecasts": count,
-            "direction_accuracy_pct": mean(x["direction_correct"] for x in scores) * 100,
-            "mean_close_error_pct": mean(x["close_error_pct"] for x in scores),
-            "mean_ohlc_error_pct": mean(x["ohlc_mae_pct"] for x in scores),
-            "range_coverage_pct": mean(x["range_covered"] for x in scores) * 100,
-        }],
+        "models": comparison_models,
+        "comparison": {
+            "type": "same_window",
+            "baseline_tested_forecasts": baseline_result.get("tested_forecasts", 0),
+            "ml_tested_forecasts": count,
+            "min_train": min_train,
+            "note": "Every listed model is scored against the same target candles.",
+        },
         "methodology": (
             "Expanding-window walk-forward evaluation. Features use only prior closed candles; "
             "each label is the following candle. The model is refit periodically using targets "
