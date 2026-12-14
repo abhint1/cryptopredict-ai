@@ -33,3 +33,14 @@ def test_ml_feature_vector_is_based_on_closed_history():
     features = build_features(rows(MIN_HISTORY))
     assert features["ema21"] is not None
     assert features["atr_pct"] is not None
+
+
+
+def test_flat_prediction_is_counted_as_directional_abstention():
+    from app.research import _score
+
+    actual = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5}
+    prediction = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}
+    score = _score(prediction, actual)
+    assert score["direction_called"] == 0
+    assert score["direction_correct"] == 0
