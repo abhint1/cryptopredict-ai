@@ -1,4 +1,7 @@
-from app.ml_research import _forecast, _fit_model, MIN_HISTORY, MODEL_VERSION
+from app.ml_research import (
+    _forecast, _fit_model, _fit_lightgbm_model, MIN_HISTORY,
+    MODEL_VERSION, LIGHTGBM_MODEL_VERSION,
+)
 from app.research import build_features
 
 
@@ -44,3 +47,13 @@ def test_flat_prediction_is_counted_as_directional_abstention():
     score = _score(prediction, actual)
     assert score["direction_called"] == 0
     assert score["direction_correct"] == 0
+
+
+def test_lightgbm_model_trains_and_returns_valid_ohlc():
+    data = rows(120)
+    model = _fit_lightgbm_model(data, 100)
+    forecast = _forecast(model, data[:100], LIGHTGBM_MODEL_VERSION)
+    assert forecast["method"] == LIGHTGBM_MODEL_VERSION
+    assert forecast["low"] <= min(forecast["open"], forecast["close"])
+    assert forecast["high"] >= max(forecast["open"], forecast["close"])
+    assert -0.03 <= forecast["expected_return"] <= 0.03
