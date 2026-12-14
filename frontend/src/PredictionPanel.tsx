@@ -42,8 +42,8 @@ export default function PredictionPanel(){
    <p className="hint">{research.methodology} {research.warning}</p>
    {research.latest_features&&<div className="indicator-grid">{Object.entries(research.latest_features).filter(([k,v])=>k!=='samples'&&v!=null).map(([k,v])=><article key={k}><small>{k.replaceAll('_',' ').toUpperCase()}</small><strong>{typeof v==='number'?v.toPrecision(6):String(v)}</strong></article>)}</div>}
   </>}
-  <h3 className="subheading">Machine-learning benchmark · Random Forest</h3>
-  <p className="hint">Expanding-window evaluation. The model is periodically refit using only earlier closed candles. Compare this result with the baseline section above; neither result is a trading signal.</p>
+  <h3 className="subheading">Machine-learning benchmark · Random Forest vs LightGBM</h3>
+  <p className="hint">Expanding-window evaluation. Random Forest and LightGBM are periodically refit using only earlier closed candles and scored on identical target candles. Compare both with the baseline section above; these are not trading signals.</p>
   <div className="filters">
    <button className="primary-action" disabled={mlBusy||!researchSymbol.trim()} onClick={runMl}>{mlBusy?'Training / evaluating…':'Run ML walk-forward'}</button>
   </div>
